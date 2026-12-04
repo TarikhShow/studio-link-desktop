@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import sys
 import tempfile
 import time
@@ -139,11 +140,21 @@ class GitHubAuthTests(unittest.TestCase):
                 self.auth.poll()
         self.assertFalse(self.auth.credential_path.exists())
 
+    @unittest.skipIf(os.name == 'nt', 'This negative case applies only outside Windows.')
     def test_default_non_windows_login_is_blocked(self):
         auth = github_auth.GitHubAuth(self.root / 'windows-only')
         auth.configure('Iv23f8doAlphaNumer1c')
         with self.assertRaisesRegex(ValueError, 'فقط در بستهٔ ویندوز'):
             auth.start()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows Device Flow test runs on the Windows CI runner.')
+    def test_windows_device_flow_starts_without_saving_credentials(self):
+        result = self.auth.start()
+        self.assertNotIn('device_code', result)
+        self.assertEqual(result['user_code'], 'ABCD-EFGH')
+        self.assertTrue(self.auth.status()['device_flow_pending'])
+        self.assertFalse(self.auth.credential_path.exists())
+        self.assertEqual(self.requests[0][0], github_auth.DEVICE_URL)
 
     def test_logout_removes_local_token_but_keeps_public_client_id(self):
         self.start_and_ready_to_poll()
