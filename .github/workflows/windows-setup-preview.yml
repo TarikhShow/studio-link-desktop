@@ -119,7 +119,8 @@ jobs:
       - name: Compile per-user Persian setup
         shell: pwsh
         run: |
-          & $env:NSIS_COMPILER "/DAPP_VERSION=$env:VERSION" windows\StudioLink.nsi
+          $repoRoot = (Get-Location).Path
+          & $env:NSIS_COMPILER "/DAPP_VERSION=$env:VERSION" "/DREPO_ROOT=$repoRoot" windows\StudioLink.nsi
           if ($LASTEXITCODE -ne 0) { throw 'NSIS compilation failed.' }
           $installer = Join-Path $PWD "dist\StudioLink-Setup-$env:VERSION.exe"
           if (-not (Test-Path $installer)) { throw 'The setup executable is missing.' }

@@ -4,12 +4,15 @@ Unicode true
 !ifndef APP_VERSION
   !define APP_VERSION "0.4.0"
 !endif
+!ifndef REPO_ROOT
+  !define REPO_ROOT "."
+!endif
 !define APP_NAME "Studio Link"
 !define APP_EXE "StudioLink.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\StudioLink"
 
 Name "استودیو لینک ${APP_VERSION}"
-OutFile "dist\StudioLink-Setup-${APP_VERSION}.exe"
+OutFile "${REPO_ROOT}\dist\StudioLink-Setup-${APP_VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\Studio Link"
 InstallDirRegKey HKCU "Software\TarikhShow\StudioLink" "InstallDir"
 RequestExecutionLevel user
@@ -32,10 +35,10 @@ ShowUninstDetails nevershow
 Section "Studio Link" SecMain
   SetShellVarContext current
   SetOutPath "$INSTDIR"
-  File "dist\${APP_EXE}"
-  File "desktop\README_FA.md"
-  File "desktop\GITHUB_LOGIN_FA.md"
-  File /oname=Vazirmatn-OFL.txt "desktop\web\fonts\OFL.txt"
+  File "${REPO_ROOT}\dist\${APP_EXE}"
+  File "${REPO_ROOT}\desktop\README_FA.md"
+  File "${REPO_ROOT}\desktop\GITHUB_LOGIN_FA.md"
+  File /oname=Vazirmatn-OFL.txt "${REPO_ROOT}\desktop\web\fonts\OFL.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Studio Link"
   CreateShortcut "$SMPROGRAMS\Studio Link\استودیو لینک.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
