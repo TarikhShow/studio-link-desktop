@@ -1,0 +1,110 @@
+name: Test and build Windows setup
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Three-part release version, for example 0.4.0'
+        required: true
+        default: '0.4.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit and Worker tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Python tests
+        run: python -m unittest discover -s desktop/tests -v
+      - name: Worker tests (Miniflare and D1 emulator)
+        run: npm ci --prefix worker && npm test --prefix worker
+
+  build-and-release:
+    name: Windows x64 setup and smoke tests
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must be MAJOR.MINOR.PATCH.' }
+      - name: Windows Python tests (includes DPAPI)
+        run: python -m unittest discover -s desktop/tests -v
+      - name: Build self-contained app executable
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --no-warn-script-location 'PyInstaller==6.15.0'
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name StudioLink --add-data 'desktop\web;web' --version-file windows\version_info.txt desktop\app.py
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
+      - name: Smoke-test built executable
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File windows\smoke-test.ps1 -ExecutablePath "$PWD\dist\StudioLink.exe" -StatePath "$env:RUNNER_TEMP\StudioLinkStandaloneState"
+      - name: Compile per-user installer
+        shell: pwsh
+        run: |
+          $compiler = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          if ($null -eq $compiler) {
+            $candidate = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+            if (-not (Test-Path $candidate)) { throw 'NSIS compiler is not available on this runner.' }
+            $compilerPath = $candidate
+          } else { $compilerPath = $compiler.Source }
+          & $compilerPath "/DAPP_VERSION=$env:VERSION" windows\StudioLink.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS installer build failed.' }
+      - name: Install, run, and uninstall smoke test
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD "dist\StudioLink-Setup-$env:VERSION.exe"
+          if (-not (Test-Path $installer)) { throw 'Installer output is missing.' }
+          Start-Process -FilePath $installer -ArgumentList '/S' -Wait
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Studio Link\StudioLink.exe'
+          if (-not (Test-Path $installed)) { throw 'Silent per-user install failed.' }
+          $state = Join-Path $env:RUNNER_TEMP 'StudioLinkInstalledState'
+          pwsh -NoProfile -File windows\smoke-test.ps1 -ExecutablePath $installed -StatePath $state
+          $stateDb = Join-Path $state 'state.sqlite'
+          if (-not (Test-Path $stateDb)) { throw 'Installed app did not persist local state.' }
+          Start-Process -FilePath (Join-Path $env:LOCALAPPDATA 'Programs\Studio Link\Uninstall.exe') -ArgumentList '/S' -Wait
+          if (Test-Path $installed) { throw 'Uninstaller left the app executable behind.' }
+          if (-not (Test-Path $stateDb)) { throw 'Uninstall unexpectedly deleted user data.' }
+      - name: Create SHA256 receipt
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD "dist\StudioLink-Setup-$env:VERSION.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          $name = Split-Path $installer -Leaf
+          "$hash  $name" | Set-Content -Encoding ascii "$installer.sha256"
+      - name: Publish public Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = "dist\StudioLink-Setup-$env:VERSION.exe"
+          gh release create "v$env:VERSION" $installer "$installer.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Studio Link $env:VERSION" --notes-file windows\RELEASE_NOTES_0.4_FA.md
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }

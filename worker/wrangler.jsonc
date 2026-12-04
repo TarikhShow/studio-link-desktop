@@ -1,0 +1,8 @@
+{
+  "name": "studio-link-bridge-preview",
+  "main": "index.mjs",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true
+  // NOT READY TO DEPLOY: add actual D1 binding DB and verified database_id after owner-authorized provisioning.
+  // Set a NEW ADMIN_API_KEY through Wrangler secret, never use the Cloudflare management token as app auth.
+}

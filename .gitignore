@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.dpapi
+github-config.json
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.pending
+build/
+dist/
+*.spec
+worker/node_modules/
