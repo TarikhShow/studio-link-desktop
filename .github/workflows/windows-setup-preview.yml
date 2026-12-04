@@ -99,10 +99,17 @@ jobs:
         run: |
           $setup = Join-Path $env:RUNNER_TEMP 'nsis-3.13-setup.exe'
           $uri = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13-setup.exe'
-          Invoke-WebRequest -Uri $uri -OutFile $setup -MaximumRedirection 10 -TimeoutSec 120
+          $curl = Get-Command curl.exe -ErrorAction Stop
+          & $curl.Source --fail --location --silent --show-error --retry 3 --max-time 120 --output $setup $uri
+          if ($LASTEXITCODE -ne 0) { throw "curl.exe failed to download NSIS (exit=$LASTEXITCODE)." }
+          $length = (Get-Item $setup).Length
+          if ($length -lt 1000000) { throw "NSIS download is unexpectedly small ($length bytes)." }
           $expected = 'db9a1038bbc0e53fef24f423fd609979bd578e942f1be1198db186d1c42652a3'
           $actual = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+          Write-Output "Downloaded pinned NSIS setup: $length bytes; SHA256=$actual"
           if ($actual -ne $expected) { throw "NSIS 3.13 checksum mismatch: $actual" }
+          $header = [System.IO.File]::ReadAllBytes($setup)[0..1]
+          if ($header[0] -ne 0x4d -or $header[1] -ne 0x5a) { throw 'NSIS download is not a Windows executable.' }
           $nsisDir = Join-Path $env:RUNNER_TEMP 'NSIS-3.13'
           $install = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$nsisDir") -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "NSIS setup returned $($install.ExitCode)." }
