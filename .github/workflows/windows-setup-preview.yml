@@ -1,0 +1,194 @@
+name: Build and publish Windows Setup preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build (the currently approved preview is fixed at 0.4.0)
+        required: true
+        type: choice
+        default: '0.4.0'
+        options:
+          - '0.4.0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-link-windows-setup-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-source:
+    name: Verify Python and Worker source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Run Python test suite
+        run: python -m unittest discover -s desktop/tests -v
+      - name: Set up Node.js
+        uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: '22'
+      - name: Run local Worker and D1 tests
+        run: npm ci --prefix worker && npm test --prefix worker
+
+  build-and-smoke-test:
+    name: Build x64 app and test install, launch, and uninstall
+    needs: verify-source
+    if: github.ref == 'refs/heads/main' && github.repository == 'TarikhShow/studio-link-desktop'
+    runs-on: windows-2022
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Checkout reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Validate release input and runner architecture
+        shell: pwsh
+        run: |
+          if ($env:VERSION -ne '0.4.0') { throw 'Only the reviewed 0.4.0 preview can be published by this workflow.' }
+          if ([Environment]::Is64BitProcess -ne $true) { throw 'A 64-bit Windows runner is required.' }
+          if (-not (Test-Path 'windows\StudioLink.nsi')) { throw 'The installer script is missing.' }
+      - name: Run Windows tests, including DPAPI
+        run: python -m unittest discover -s desktop/tests -v
+      - name: Build standalone x64 app
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --no-warn-script-location --only-binary=:all: 'PyInstaller==6.22.3'
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the pinned PyInstaller build tool failed.' }
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name StudioLink --add-data 'desktop\web;web' --version-file windows\version_info.txt desktop\app.py
+          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller build failed.' }
+          $exe = Join-Path $PWD 'dist\StudioLink.exe'
+          if (-not (Test-Path $exe)) { throw 'The standalone app executable was not produced.' }
+          @'
+          import pathlib, struct, sys
+          p = pathlib.Path(sys.argv[1])
+          data = p.read_bytes()
+          if data[:2] != b'MZ': raise SystemExit('Missing Windows executable header')
+          pe = struct.unpack_from('<I', data, 0x3c)[0]
+          if data[pe:pe+4] != b'PE\0\0': raise SystemExit('Missing PE signature')
+          machine = struct.unpack_from('<H', data, pe+4)[0]
+          if machine != 0x8664: raise SystemExit(f'Expected x64 PE machine 0x8664, got 0x{machine:04x}')
+          print(f'x64 PE verified: {p.stat().st_size} bytes')
+          '@ | python - $exe
+          if ($LASTEXITCODE -ne 0) { throw 'The app executable is not a valid x64 Windows PE.' }
+      - name: Smoke-test standalone executable
+        shell: pwsh
+        run: pwsh -NoProfile -File windows\smoke-test.ps1 -ExecutablePath "$PWD\dist\StudioLink.exe" -StatePath "$env:RUNNER_TEMP\StudioLinkStandaloneState"
+      - name: Download and verify pinned NSIS compiler
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'nsis-3.13-setup.exe'
+          $uri = 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13-setup.exe'
+          Invoke-WebRequest -Uri $uri -OutFile $setup -MaximumRedirection 10 -TimeoutSec 120
+          $expected = 'db9a1038bbc0e53fef24f423fd609979bd578e942f1be1198db186d1c42652a3'
+          $actual = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "NSIS 3.13 checksum mismatch: $actual" }
+          $nsisDir = Join-Path $env:RUNNER_TEMP 'NSIS-3.13'
+          $install = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$nsisDir") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "NSIS setup returned $($install.ExitCode)." }
+          $compiler = Join-Path $nsisDir 'makensis.exe'
+          if (-not (Test-Path $compiler)) { throw 'The checksum-verified NSIS compiler was not installed.' }
+          "NSIS_COMPILER=$compiler" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Compile per-user Persian setup
+        shell: pwsh
+        run: |
+          & $env:NSIS_COMPILER "/DAPP_VERSION=$env:VERSION" windows\StudioLink.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS compilation failed.' }
+          $installer = Join-Path $PWD "dist\StudioLink-Setup-$env:VERSION.exe"
+          if (-not (Test-Path $installer)) { throw 'The setup executable is missing.' }
+      - name: Install, launch, and uninstall setup
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD "dist\StudioLink-Setup-$env:VERSION.exe"
+          $run = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "Silent per-user install returned $($run.ExitCode)." }
+          $installDir = Join-Path $env:LOCALAPPDATA 'Programs\Studio Link'
+          $installed = Join-Path $installDir 'StudioLink.exe'
+          $license = Join-Path $installDir 'Vazirmatn-OFL.txt'
+          if (-not (Test-Path $installed)) { throw 'Per-user installation did not place the app executable.' }
+          if (-not (Test-Path $license)) { throw 'The bundled font license was not installed.' }
+          $state = Join-Path $env:RUNNER_TEMP 'StudioLinkInstalledState'
+          pwsh -NoProfile -File windows\smoke-test.ps1 -ExecutablePath $installed -StatePath $state
+          if ($LASTEXITCODE -ne 0) { throw 'The installed executable smoke test failed.' }
+          $stateDb = Join-Path $state 'state.sqlite'
+          if (-not (Test-Path $stateDb)) { throw 'The installed app did not persist its local state.' }
+          $uninstaller = Join-Path $installDir 'Uninstall.exe'
+          $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0) { throw "Silent uninstall returned $($remove.ExitCode)." }
+          if (Test-Path $installed) { throw 'Uninstall left the app executable behind.' }
+          if (Test-Path $license) { throw 'Uninstall left the installed font license behind.' }
+          if (-not (Test-Path $stateDb)) { throw 'Uninstall unexpectedly deleted user data.' }
+          $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'استودیو لینک.lnk'
+          if (Test-Path $desktopLink) { throw 'Uninstall left the known desktop shortcut behind.' }
+          if (Test-Path 'HKCU:\Software\TarikhShow\StudioLink') { throw 'Uninstall left the application registry key behind.' }
+      - name: Prepare checksum and release notes
+        shell: pwsh
+        run: |
+          $installer = Join-Path $PWD "dist\StudioLink-Setup-$env:VERSION.exe"
+          $hash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
+          $name = Split-Path $installer -Leaf
+          "$hash  $name" | Set-Content -Encoding ascii "$installer.sha256"
+          Copy-Item windows\RELEASE_NOTES_0.4_FA.md dist\RELEASE_NOTES.md
+      - name: Transfer verified build to publisher job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-link-setup-${{ inputs.version }}
+          path: |
+            dist/StudioLink-Setup-${{ inputs.version }}.exe
+            dist/StudioLink-Setup-${{ inputs.version }}.exe.sha256
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-preview-release:
+    name: Publish preview release after passing Windows smoke tests
+    needs: build-and-smoke-test
+    if: github.ref == 'refs/heads/main' && github.repository == 'TarikhShow/studio-link-desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Download tested setup package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: studio-link-setup-${{ inputs.version }}
+          path: release
+      - name: Verify checksum and publish prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd release
+          installer="StudioLink-Setup-${VERSION}.exe"
+          checksum="${installer}.sha256"
+          test -f "$installer" && test -f "$checksum" && test -f RELEASE_NOTES.md
+          sha256sum --check "$checksum"
+          gh release create "v${VERSION}" "$installer" "$checksum" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Studio Link ${VERSION} - Windows Setup Preview" \
+            --notes-file RELEASE_NOTES.md \
+            --prerelease

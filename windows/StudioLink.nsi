@@ -27,7 +27,7 @@ ShowUninstDetails nevershow
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Farsi"
 
 Section "Studio Link" SecMain
   SetShellVarContext current
@@ -35,11 +35,13 @@ Section "Studio Link" SecMain
   File "dist\${APP_EXE}"
   File "desktop\README_FA.md"
   File "desktop\GITHUB_LOGIN_FA.md"
+  File /oname=Vazirmatn-OFL.txt "desktop\web\fonts\OFL.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Studio Link"
   CreateShortcut "$SMPROGRAMS\Studio Link\استودیو لینک.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   CreateShortcut "$SMPROGRAMS\Studio Link\راهنمای فارسی.lnk" "$INSTDIR\README_FA.md"
   CreateShortcut "$SMPROGRAMS\Studio Link\راهنمای ورود GitHub.lnk" "$INSTDIR\GITHUB_LOGIN_FA.md"
+  CreateShortcut "$SMPROGRAMS\Studio Link\مجوز فونت Vazirmatn.lnk" "$INSTDIR\Vazirmatn-OFL.txt"
   CreateShortcut "$SMPROGRAMS\Studio Link\حذف نصب.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\استودیو لینک.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   WriteRegStr HKCU "Software\TarikhShow\StudioLink" "InstallDir" "$INSTDIR"
@@ -59,11 +61,13 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Studio Link\استودیو لینک.lnk"
   Delete "$SMPROGRAMS\Studio Link\راهنمای فارسی.lnk"
   Delete "$SMPROGRAMS\Studio Link\راهنمای ورود GitHub.lnk"
+  Delete "$SMPROGRAMS\Studio Link\مجوز فونت Vazirmatn.lnk"
   Delete "$SMPROGRAMS\Studio Link\حذف نصب.lnk"
   RMDir "$SMPROGRAMS\Studio Link"
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\README_FA.md"
   Delete "$INSTDIR\GITHUB_LOGIN_FA.md"
+  Delete "$INSTDIR\Vazirmatn-OFL.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\TarikhShow\StudioLink"

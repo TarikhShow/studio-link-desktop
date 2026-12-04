@@ -26,12 +26,14 @@ try {
   if ($page.Content -notmatch "const KEY='([^']+)';") { throw 'Session key was not injected into the UI.' }
   $sessionKey = $Matches[1]
   $headers = @{ Origin = $base; 'X-Bridge-Key' = $sessionKey }
-  $font = Invoke-WebRequest -Uri "$base/fonts/Vazirmatn-Regular.ttf" -UseBasicParsing -TimeoutSec 5
-  if ($font.StatusCode -ne 200 -or $font.RawContentLength -lt 50000) { throw 'Bundled Vazirmatn font did not load.' }
+  foreach ($fontName in @('Vazirmatn-Regular.ttf','Vazirmatn-Bold.ttf')) {
+    $font = Invoke-WebRequest -Uri "$base/fonts/$fontName" -UseBasicParsing -TimeoutSec 5
+    if ($font.StatusCode -ne 200 -or $font.RawContentLength -lt 50000) { throw "Bundled font did not load: $fontName" }
+  }
   $system = Invoke-RestMethod -Uri "$base/api/system" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec 5
-  if ($system.app -ne '0.4.0-preview') { throw "Unexpected app version: $($system.app)" }
+  if ($system.app -ne '0.4.0') { throw "Unexpected app version: $($system.app)" }
   $state = Invoke-RestMethod -Uri "$base/api/state" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec 5
-  if ($state.version -ne '0.4.0-preview') { throw 'Local engine version did not match.' }
+  if ($state.version -ne '0.4.0') { throw 'Local engine version did not match.' }
   $github = Invoke-RestMethod -Uri "$base/api/github/status" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec 5
   if (-not $github.dpapi_available) { throw 'Windows DPAPI was not reported available.' }
   if (-not (Test-Path (Join-Path $StatePath 'state.sqlite'))) { throw 'Local state database was not created.' }

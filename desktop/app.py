@@ -42,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
    elif self.path=='/api/decide':out=engine.decide(body['id'],body['digest'],body['decision'])
    elif self.path=='/api/revoke':out=engine.revoke()
    elif self.path=='/api/pause':out=engine.pause(body['paused'])
-   elif self.path=='/api/system':out={'os':platform.platform(),'cpu':platform.processor(),'logical_cpus':os.cpu_count(),'python':platform.python_version(),'app':'0.4.0-preview','default_root':str(Path.home()/'TarikhShowProjects'),'gpu':'هنوز بررسی نشده؛ شتاب‌دهی GPU ادعا نمی‌شود'}
+   elif self.path=='/api/system':out={'os':platform.platform(),'cpu':platform.processor(),'logical_cpus':os.cpu_count(),'python':platform.python_version(),'app':'0.4.0','default_root':str(Path.home()/'TarikhShowProjects'),'gpu':'هنوز بررسی نشده؛ شتاب‌دهی GPU ادعا نمی‌شود'}
    elif self.path=='/api/github/status':out=github_auth.status()
    elif self.path=='/api/github/config':out=github_auth.configure(body.get('client_id',''))
    elif self.path=='/api/github/device/start':out=github_auth.start()

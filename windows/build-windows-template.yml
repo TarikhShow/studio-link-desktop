@@ -1,3 +1,5 @@
+# DISABLED HISTORICAL TEMPLATE — this file is not an Actions workflow.
+# The maintained, manual-only preview builder is .github/workflows/windows-setup-preview.yml.
 name: Test and build Windows setup
 
 on:

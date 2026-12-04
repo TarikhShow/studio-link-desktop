@@ -105,4 +105,4 @@ CREATE TABLE IF NOT EXISTS events(n INTEGER PRIMARY KEY,ts REAL,kind TEXT,detail
   jobs=[]
   for r in self.db.execute('SELECT * FROM jobs ORDER BY rowid DESC LIMIT 40'):
    x=dict(r);x['body']=json.loads(x['body']);x['result']=json.loads(x['result']) if x['result'] else None;jobs.append(x)
-  return {'root':self.get('root'),'paused':self.get('paused',False),'jobs':jobs,'grants':[json.loads(r[0]) for r in self.db.execute('SELECT scope FROM grants')],'events':[dict(r) for r in self.db.execute('SELECT * FROM events ORDER BY n DESC LIMIT 40')],'cloud_connected':False,'transfers':self.transfers,'version':'0.4.0-preview'}
+  return {'root':self.get('root'),'paused':self.get('paused',False),'jobs':jobs,'grants':[json.loads(r[0]) for r in self.db.execute('SELECT scope FROM grants')],'events':[dict(r) for r in self.db.execute('SELECT * FROM events ORDER BY n DESC LIMIT 40')],'cloud_connected':False,'transfers':self.transfers,'version':'0.4.0'}
